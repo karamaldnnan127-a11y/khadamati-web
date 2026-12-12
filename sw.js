@@ -1,5 +1,5 @@
 /* خدماتي — يخلي الموقع يشتغل بدون إنترنت */
-const CACHE = 'khadamati-v4';
+const CACHE = 'khadamati-1ce350cf';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/icons.js', 'js/data.js', 'js/app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'fonts/tajawal-arabic-400.woff2', 'fonts/tajawal-arabic-500.woff2', 'fonts/tajawal-arabic-700.woff2', 'fonts/tajawal-arabic-800.woff2',
   'fonts/tajawal-latin-400.woff2', 'fonts/tajawal-latin-500.woff2', 'fonts/tajawal-latin-700.woff2', 'fonts/tajawal-latin-800.woff2'];
