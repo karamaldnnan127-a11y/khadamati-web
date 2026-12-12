@@ -6,7 +6,7 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const LOGO = '<svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="lgbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#13a08d"/><stop offset=".55" stop-color="#0b6b62"/><stop offset="1" stop-color="#063f3a"/></linearGradient><linearGradient id="lggd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d27a"/><stop offset="1" stop-color="#c8902f"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#lgbg)"/><circle cx="440" cy="70" r="190" fill="#fff" opacity=".07"/><path d="M168 104h132l78 78v214a24 24 0 0 1-24 24H168a24 24 0 0 1-24-24V128a24 24 0 0 1 24-24z" fill="#fff"/><path d="M300 104v54a24 24 0 0 0 24 24h54z" fill="#bfe3db"/><rect x="186" y="214" width="124" height="18" rx="9" fill="#0b6b62"/><rect x="186" y="256" width="156" height="18" rx="9" fill="#0b6b62" opacity=".32"/><rect x="186" y="298" width="104" height="18" rx="9" fill="#0b6b62" opacity=".32"/><circle cx="356" cy="378" r="66" fill="url(#lggd)" stroke="#0b6b62" stroke-width="12"/><path d="M325 378l22 23 42-46" fill="none" stroke="#fff" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true"><defs><pattern id="lgbg" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45 256 256)"><path d="M0 14h28M14 0v28" stroke="#fff" stroke-opacity="0.065" stroke-width="3"/><rect x="10" y="10" width="8" height="8" fill="#fff" fill-opacity="0.104"/></pattern></defs><rect width="512" height="512" rx="112" fill="#9E1B22"/><rect width="512" height="512" rx="112" fill="url(#lgbg)"/><circle cx="256" cy="256" r="186" fill="none" stroke="#FFFFFF" stroke-width="10.2"/><circle cx="256" cy="256" r="163.7" fill="none" stroke="#FFFFFF" stroke-width="3.3" stroke-opacity=".75"/><g transform="translate(164.14 307.52) scale(0.3994 -0.3994)" fill="#FFFFFF"><path d="M223 -204Q186 -204 150.5 -191.5Q115 -179 86.5 -153.5Q58 -128 41.5 -90.0Q25 -52 25 0Q25 44 43.5 84.0Q62 124 91.0 155.5Q120 187 151 207Q153 188 148.0 169.5Q143 151 131 135Q142 130 149.5 115.0Q157 100 160.0 84.0Q163 68 160 58Q150 66 140.0 70.0Q130 74 120 74Q98 74 82.0 52.5Q66 31 66 0Q66 -44 83.0 -73.5Q100 -103 127.0 -117.0Q154 -131 184 -131Q216 -131 245.0 -115.5Q274 -100 292.5 -69.5Q311 -39 311 6Q311 28 304.5 49.5Q298 71 288.5 91.0Q279 111 269 126L337 262Q375 216 405.0 154.5Q435 93 435 5Q435 -63 404.0 -110.0Q373 -157 324.5 -180.5Q276 -204 223 -204Z"/><path d="M230.0,450.0 L213.5,400.2 L164.3,418.4 L193.0,374.5 L148.1,347.3 L200.3,342.3 L193.6,290.3 L230.0,328.0 L266.4,290.3 L259.7,342.3 L311.9,347.3 L267.0,374.5 L295.7,418.4 L246.5,400.2Z"/></g></svg>';
   const logoSvg = () => { const k = Math.random().toString(36).slice(2, 7); return LOGO.replace(/lgbg/g, 'lgbg' + k).replace(/lggd/g, 'lggd' + k); };
   const ic = (n, cls) => '<svg class="i ' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ((window.ICONS || {})[n] || '') + '</svg>';
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -545,17 +545,24 @@
     const favs = S.settings.favs.map(svcById).filter(Boolean);
     const pop = favs.length ? favs : HOME_POP.map(svcById).filter((s) => s && S.settings.hidden.indexOf(s.id) < 0);
     const recent = S.orders.slice().sort((a, b) => new Date(b.created) - new Date(a.created)).slice(0, 4);
-    return topbar(S.settings.office, false, cloudBadge() + '<button class="icon-btn" data-a="theme" aria-label="الوضع">' + ic(S.settings.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="icon-btn" data-a="nav" data-id="prefs" aria-label="الإعدادات">' + ic('settings') + '</button>') +
-      '<div class="hero"><small>أرباح اليوم</small><div class="big"><span class="num">' + money(profit) + '</span> <span style="font-size:16px">' + CUR + '</span></div><div class="row"><div class="pill"><b class="num">' + today.length + '</b><span>طلبات اليوم</span></div><div class="pill"><b class="num">' + open + '</b><span>قيد العمل</span></div><div class="pill"><b class="num">' + money(dues) + '</b><span>ذمم على الزبائن</span></div></div></div>' +
+    const k = closingCalc(todayKey());
+    const ld = (label, val, cls) => '<div class="ld' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><i></i><b>' + val + '</b></div>';
+    const longDate = new Intl.DateTimeFormat('ar-JO-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date());
+    return '<div class="home"><header class="band"><div class="band-in"><span class="logo">' + logoSvg() + '</span><div class="band-t"><h1>' + esc(S.settings.office) + '</h1><small>' + esc(longDate) + '</small></div>' + cloudBadge() + '<button class="icon-btn" data-a="theme" aria-label="الوضع">' + ic(S.settings.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="icon-btn" data-a="nav" data-id="prefs" aria-label="الإعدادات">' + ic('settings') + '</button></div></header>' +
+      '<section class="tape" aria-label="صندوق اليوم"><div class="tape-hd"><b>صندوق اليوم</b><button data-a="nav" data-id="closing">تصفية اليوم' + ic('chevron-left') + '</button></div>' +
+      ld('المقبوض', '<span class="num">' + money(k.received) + '</span><small>' + CUR + '</small>', 'big') +
+      ld('أرباح الخدمة', '<span class="num">' + money(profit) + '</span> ' + CUR) +
+      ld('طلبات اليوم', '<span class="num">' + today.length + '</span>' + (open ? ' <small>(قيد العمل ' + open + ')</small>' : '')) +
+      ld('ذمم على الزبائن', '<span class="num">' + money(dues) + '</span> ' + CUR, dues > 0 ? 'due' : '') + '</section>' +
       (P.kind === 'web' && FRAMED && !CLOUD.on && CLOUD.state !== 'loading' && !S.settings.webNote ? '<div class="note" style="margin:0 16px 14px;display:flex;gap:8px;align-items:center"><span style="flex:1">نسخة الويب للتجربة: البيانات تبقى بهذا المتصفح فقط. للشغل اليومي استخدم تطبيق الأندرويد أو الويندوز.</span><button class="icon-btn" style="width:32px;height:32px" data-a="hide-webnote" aria-label="إخفاء">' + ic('x') + '</button></div>' : '') +
       '<label class="search">' + ic('search') + '<input id="homeQ" type="search" placeholder="ابحث عن أي خدمة… عدم محكومية، ضمان، جواز" value="' + esc(UI.q) + '" autocomplete="off"></label>' +
-      '<div id="homeRes"></div><div id="homeMain">' +
+      '<div class="home-main"><div id="homeRes"></div><div id="homeMain">' +
       '<div class="quick"><button data-a="new-order"><span class="ic">' + ic('file-plus') + '</span>طلب جديد</button><button data-a="new-customer"><span class="ic">' + ic('user-plus') + '</span>زبون جديد</button><button data-a="new-case"><span class="ic">' + ic('gavel') + '</span>قضية</button><button data-a="new-doc"><span class="ic">' + ic('camera') + '</span>وثيقة</button><button data-a="nav" data-id="ops"><span class="ic">' + ic('list-checks') + '</span>العمليات</button><button class="gold" data-a="nav" data-id="closing"><span class="ic">' + ic('wallet') + '</span>تصفية اليوم</button></div>' +
       (upcoming.length ? '<div class="sec"><h2>جلسات هذا الأسبوع</h2><button data-a="nav" data-id="cases">الكل</button></div><div class="page list">' + upcoming.slice(0, 3).map(caseItem).join('') + '</div>' : '') +
       '<div class="sec"><h2>' + (favs.length ? 'المفضلة' : 'الأكثر طلباً') + '</h2><button data-a="nav" data-id="services">كل الخدمات</button></div><div class="page list">' + pop.map((s) => svcItem(s)).join('') + '</div>' +
       '<div class="sec"><h2>الأقسام</h2></div><div class="cats">' + CATS.map((c) => '<div class="cat" data-a="cat" data-id="' + c.id + '" style="--c:' + c.color + '"><div class="ic">' + ic(c.icon) + '</div><span>' + esc(c.name) + '</span>' + ic(c.icon, 'wm') + '</div>').join('') + '</div>' +
       (recent.length ? '<div class="sec"><h2>آخر الطلبات</h2><button data-a="nav" data-id="orders">الكل</button></div><div class="page list">' + recent.map(orderItem).join('') + '</div>' : '') +
-      '</div>';
+      '</div></div></div>';
   }
   pHome.after = function () {
     const inp = $('#homeQ'); if (!inp) return;
@@ -913,7 +920,7 @@
       '<div class="item" data-a="toggle-capture"><div class="ic" style="--c:' + (st.capture !== false ? '#16a34a' : '#64748b') + '">' + ic('scan-line') + '</div><div class="t"><b>التقاط بيانات الزبون من المواقع</b><small>' + (P.kind === 'web' ? 'بيشتغل بتطبيق الأندرويد والويندوز فقط' : (st.capture !== false ? 'مفعّل — الاسم والرقم الوطني والهاتف بينحفظوا لحالهم' : 'موقوف')) + '</small></div><span class="switch' + (st.capture !== false ? ' on' : '') + '"></span></div></div>' +
       '<div class="dayhead">الأمان والمظهر</div><div class="list">' +
       '<div class="item" data-a="theme"><div class="ic" style="--c:#334155">' + ic(st.theme === 'dark' ? 'sun' : 'moon') + '</div><div class="t"><b>الوضع ' + (st.theme === 'dark' ? 'الفاتح' : 'الليلي') + '</b><small>تبديل المظهر</small></div></div>' +
-      (installEvt ? '<div class="item" data-a="install"><div class="ic" style="--c:#0b5d57">' + ic('download') + '</div><div class="t"><b>تثبيت الموقع كتطبيق</b><small>أيقونة على الشاشة الرئيسية ويشتغل بدون نت</small></div></div>' : '') +
+      (installEvt ? '<div class="item" data-a="install"><div class="ic" style="--c:#9E1B22">' + ic('download') + '</div><div class="t"><b>تثبيت الموقع كتطبيق</b><small>أيقونة على الشاشة الرئيسية ويشتغل بدون نت</small></div></div>' : '') +
       '<div class="item" data-a="notify"><div class="ic" style="--c:#d97706">' + ic('bell') + '</div><div class="t"><b>تفعيل التنبيهات</b><small>لتذكيرات الجلسات</small></div></div></div>' +
       '<div class="dayhead">النسخ الاحتياطي</div><div class="list">' +
       '<div class="item" data-a="backup"><div class="ic" style="--c:#2563eb">' + ic('download') + '</div><div class="t"><b>أخذ نسخة احتياطية</b><small>ملف واحد فيه كل البيانات والوثائق</small></div></div>' +
@@ -930,7 +937,7 @@
     return topbar('عن التطبيق', true) + '<div class="page"><div class="card" style="padding:16px"><h3 style="margin:0 0 6px;display:flex;align-items:center;gap:10px"><span class="logo" style="width:40px;height:40px;display:inline-block">' + logoSvg() + '</span>النشمي للخدمات</h3><p class="muted" style="margin:0 0 10px">تطبيق لإدارة مكتب خدمات: دليل الخدمات الحكومية وغير الحكومية، الزبائن، الطلبات، القضايا، الوثائق، والأرباح.</p>' +
       (P.kind === 'web' ? '<div class="note">' + (CLOUD.on ? 'نسخة الويب: الزبائن والطلبات والقضايا محفوظة بحسابك على Claude وتتزامن بين أجهزتك. الوثائق (الصور) تبقى على الجهاز اللي أضفتها منه.' : (FRAMED ? 'نسخة الويب: البيانات محفوظة بهذا المتصفح فقط وقد تُمسح. افتحها من حسابك على Claude عشان تنحفظ بحسابك.' : 'نسخة الموقع: بياناتك محفوظة على هذا الجهاز والمتصفح. خذ نسخة احتياطية بشكل دوري من الإعدادات، وبتقدر تنقلها لأي جهاز أو للتطبيق.')) + '</div>' : '') +
       '<div class="note">التطبيق غير تابع لأي جهة حكومية. الشهادات والمعاملات تصدر فقط من البوابات الرسمية التي يفتحها التطبيق، والإيصال الذي يطلعه التطبيق هو إيصال خدمة مكتبك وليس إيصالاً حكومياً.</div>' +
-      '<p class="muted" style="font-size:13px;margin:0">الروابط والمتطلبات قد تتغير من الجهات الرسمية؛ تقدر تعدّل أي رابط من «إدارة الخدمات». بيانات الزبائن محفوظة على جهازك فقط.</p><p class="muted" style="font-size:12px;margin:10px 0 0">الأيقونات: Lucide · الخط: Tajawal</p></div></div>';
+      '<p class="muted" style="font-size:13px;margin:0">الروابط والمتطلبات قد تتغير من الجهات الرسمية؛ تقدر تعدّل أي رابط من «إدارة الخدمات». بيانات الزبائن محفوظة على جهازك فقط.</p><p class="muted" style="font-size:12px;margin:10px 0 0">الأيقونات: Lucide — الخطوط: IBM Plex Sans Arabic وريم كوفي</p></div></div>';
   }
 
   /* ========== أوراق التفاصيل والنماذج ========== */
@@ -1052,24 +1059,25 @@
     return '*' + S.settings.office + '*\nفاتورة رقم ' + o.no + ' — ' + fDate(o.created) + '\nالزبون: ' + (c ? c.name : '—') + '\nالخدمة: ' + (s ? s.name : '—') + (o.ref ? '\nالرقم المرجعي: ' + o.ref : '') + '\nرسوم رسمية: ' + money(o.official) + ' ' + CUR + '\nأجرة الخدمة: ' + money(o.fee) + ' ' + CUR + '\n*المجموع: ' + money(orderTotal(o)) + ' ' + CUR + '*\nالمدفوع: ' + money(o.paid) + ' ' + CUR + (due > 0 ? '\nالمتبقي: ' + money(due) + ' ' + CUR : '') + (S.settings.footer ? '\n' + S.settings.footer : '') + (S.settings.phone ? '\n' + S.settings.phone : '');
   }
   async function invoicePNG(o) {
-    try { await withTimeout(Promise.all([document.fonts.load('800 30px Tajawal'), document.fonts.load('700 22px Tajawal'), document.fonts.load('400 20px Tajawal')]), 1500); } catch (e) {}
+    try { await withTimeout(Promise.all([document.fonts.load('700 30px "Reem Kufi"'), document.fonts.load('600 22px "Plex Arabic"'), document.fonts.load('400 20px "Plex Arabic"')]), 1500); } catch (e) {}
     const c = custById(o.customerId), s = svcById(o.serviceId), st = S.settings, due = orderDue(o);
     const rows1 = [['الزبون', c ? c.name : '—']]; if (c && c.phone) rows1.push(['الهاتف', c.phone]); rows1.push(['الخدمة', s ? s.name : '—']); if (o.ref) rows1.push(['الرقم المرجعي', o.ref]);
     const rows2 = [['رسوم رسمية', money(o.official) + ' ' + CUR], ['أجرة الخدمة', money(o.fee) + ' ' + CUR], ['المجموع', money(orderTotal(o)) + ' ' + CUR, 1], ['المدفوع', money(o.paid) + ' ' + CUR]]; if (due > 0) rows2.push(['المتبقي', money(due) + ' ' + CUR, 2]);
     const W = 720, pad = 44, lh = 48, H = 300 + (rows1.length + rows2.length) * lh + 190;
     const cv = document.createElement('canvas'); const k = 2; cv.width = W * k; cv.height = H * k; const x = cv.getContext('2d'); x.scale(k, k);
-    const F = (w, px) => w + ' ' + px + 'px Tajawal, "Segoe UI", Tahoma, sans-serif';
+    const F = (w, px) => w + ' ' + px + 'px "Plex Arabic", "Segoe UI", Tahoma, sans-serif';
+    const FK = (px) => '700 ' + px + 'px "Reem Kufi", "Plex Arabic", sans-serif';
     x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
-    const g = x.createLinearGradient(0, 0, W, 150); g.addColorStop(0, '#11907f'); g.addColorStop(1, '#0a625a'); x.fillStyle = g; x.fillRect(0, 0, W, 150);
-    x.fillStyle = '#c8902f'; x.fillRect(0, 150, W, 6);
-    x.direction = 'rtl'; x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.font = F(800, 40); x.fillText(st.office, W / 2, 72);
+    const g = x.createLinearGradient(0, 0, 0, 150); g.addColorStop(0, '#9E1B22'); g.addColorStop(1, '#7A1219'); x.fillStyle = g; x.fillRect(0, 0, W, 150);
+    x.save(); x.globalAlpha = .09; x.strokeStyle = '#fff'; x.lineWidth = 1.4; for (let i = -150; i < W + 150; i += 22) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 150, 150); x.moveTo(i + 150, 0); x.lineTo(i, 150); x.stroke(); } x.restore();
+    x.direction = 'rtl'; x.textAlign = 'center'; x.fillStyle = '#ffffff'; x.font = FK(42); x.fillText(st.office, W / 2, 74);
     x.font = F(400, 20); x.fillText([st.address, st.phone].filter(Boolean).join(' · ') || 'مكتب خدمات حكومية وغير حكومية', W / 2, 112);
-    let y = 206; x.fillStyle = '#0a625a'; x.font = F(800, 30); x.fillText('فاتورة رقم ' + o.no, W / 2, y);
+    let y = 206; x.fillStyle = '#1D2321'; x.font = FK(30); x.fillText('فاتورة رقم ' + o.no, W / 2, y);
     y += 36; x.fillStyle = '#667085'; x.font = F(400, 20); x.fillText(fDate(o.created) + ' · ' + fTime(o.created), W / 2, y); y += 34;
     const line = () => { x.strokeStyle = '#d0d5dd'; x.lineWidth = 1.5; x.setLineDash([7, 7]); x.beginPath(); x.moveTo(pad, y); x.lineTo(W - pad, y); x.stroke(); x.setLineDash([]); y += 40; };
     const row = (kk, v, strong) => {
       x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#667085'; x.font = F(400, 22); x.fillText(kk, W - pad, y);
-      const kw = x.measureText(kk).width; x.font = F(strong ? 800 : 700, strong === 1 ? 26 : 22); x.fillStyle = strong === 2 ? '#dc2626' : strong === 1 ? '#0a625a' : '#101828';
+      const kw = x.measureText(kk).width; x.font = F(strong ? 800 : 700, strong === 1 ? 26 : 22); x.fillStyle = strong === 2 ? '#B42318' : strong === 1 ? '#9E1B22' : '#1D2321';
       let t = String(v); const avail = W - 2 * pad - kw - 24; while (t.length > 3 && x.measureText(t).width > avail) t = t.slice(0, -2) + '…';
       x.textAlign = 'left'; x.fillText(t, pad, y); y += lh;
     };
@@ -1311,7 +1319,7 @@
   }
 
   /* ========== الأفعال ========== */
-  function applyTheme() { document.documentElement.setAttribute('data-theme', S.settings.theme === 'dark' ? 'dark' : 'light'); const m = $('meta[name=theme-color]'); if (m) m.content = S.settings.theme === 'dark' ? '#0b1117' : '#0b5d57'; }
+  function applyTheme() { document.documentElement.setAttribute('data-theme', S.settings.theme === 'dark' ? 'dark' : 'light'); const m = $('meta[name=theme-color]'); if (m) m.content = S.settings.theme === 'dark' ? '#6E1016' : '#7A1219'; }
   const ACT = {
     'close-sheet': () => { const t = topSheet(); if (t) t.close(); },
     nav: (id) => { closeAll(); go('#' + id); window.scrollTo(0, 0); },
