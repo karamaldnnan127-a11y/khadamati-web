@@ -41,11 +41,18 @@
     settings: { office: 'مكتب الخدمات', owner: '', phone: '', address: '', footer: 'شكراً لتعاملكم معنا', theme: 'light', pin: '', fees: {}, favs: [], links: {}, hidden: [], nextNo: 1, remindDefault: 1440 },
     customers: [], orders: [], cases: [], custom: []
   };
+  /* نسخة الموقع المحمية: تسجيل دخول + تشفير البيانات على الجهاز */
+  const KEY_ENC = 'khadamati_v1_enc';
+  const AUTHC = window.KH_AUTH || null;
+  let NOTFRAMED = true; try { NOTFRAMED = window.self === window.top; } catch (e) { NOTFRAMED = false; }
+  const SITE = !!AUTHC && !window.AndroidBridge && !window.desktop;
+  let CK = null; // مفتاح التشفير، بالذاكرة فقط
   let memStore = null;
   function lsGet() { try { return localStorage.getItem(KEY); } catch (e) { return memStore; } }
   function lsSet(v) { try { localStorage.setItem(KEY, v); return true; } catch (e) { memStore = v; return false; } }
   function load() {
     const base = JSON.parse(JSON.stringify(DEF));
+    if (SITE) return base; // البيانات تنفتح بعد تسجيل الدخول
     try {
       const raw = lsGet();
       if (raw) { const d = JSON.parse(raw); for (const k in base) if (d[k] !== undefined) base[k] = k === 'settings' ? Object.assign(base.settings, d.settings) : d[k]; }
@@ -53,8 +60,46 @@
     return base;
   }
   let S = load();
-  function saveLocal() { if (!lsSet(JSON.stringify(S)) && !saveLocal.warned && !CLOUD.on) { saveLocal.warned = true; toast('التخزين الدائم غير متاح هنا — خذ نسخة احتياطية'); } }
+  function saveLocal() { if (SITE) { encSave(); return; } if (!lsSet(JSON.stringify(S)) && !saveLocal.warned && !CLOUD.on) { saveLocal.warned = true; toast('التخزين الدائم غير متاح هنا — خذ نسخة احتياطية'); } }
   function save() { saveLocal(); cloudSchedule(); }
+
+  const b64e = (buf) => { const a = new Uint8Array(buf); let t = ''; for (let i = 0; i < a.length; i += 0x8000) t += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(t); };
+  const b64d = (str) => { const t = atob(str); const a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; };
+  const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
+  async function kdf(pass, saltB64, iter) {
+    const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64d(saltB64), iterations: iter }, km, 512));
+    const key = await crypto.subtle.importKey('raw', bits.slice(32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    return { check: b64e(bits.slice(0, 32)), key };
+  }
+  async function encBytes(key, data) { const iv = rnd(12); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data); return { iv: b64e(iv), ct }; }
+  function decBytes(key, iv, ct) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(iv) }, key, ct); }
+  function safeEq(a, b) { a = String(a); b = String(b); let r = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) r |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return r === 0; }
+  function authCfg() { try { const o = JSON.parse(localStorage.getItem('khadamati_auth') || 'null'); if (o && o.salt && o.hash) return Object.assign({}, AUTHC, o); } catch (e) {} return AUTHC; }
+  let encChain = Promise.resolve();
+  function encSave() {
+    if (!CK) return;
+    const key = CK; const json = JSON.stringify(S);
+    encChain = encChain.then(async () => {
+      const r = await encBytes(key, new TextEncoder().encode(json));
+      try { localStorage.setItem(KEY_ENC, JSON.stringify({ v: 1, iv: r.iv, ct: b64e(r.ct) })); } catch (e) { toast('تعذر الحفظ — المساحة ممتلئة؟'); }
+    }).catch(() => {});
+  }
+  async function encDoc(doc) {
+    if (!SITE || !CK || !doc.blob) return doc;
+    const r = await encBytes(CK, await doc.blob.arrayBuffer());
+    const x = Object.assign({}, doc); delete x.blob; x.enc = { iv: r.iv, ct: r.ct }; return x;
+  }
+  async function decDocs(list) {
+    if (!SITE) return list;
+    const out = [];
+    for (const d of list || []) {
+      if (!d.enc) { out.push(d); continue; }
+      if (!CK) continue;
+      try { const pt = await decBytes(CK, d.enc.iv, d.enc.ct); const x = Object.assign({}, d); delete x.enc; x.blob = new Blob([pt], { type: d.mime }); out.push(x); } catch (e) { /* مفتاح مختلف */ }
+    }
+    return out;
+  }
 
   /* ========== المزامنة السحابية (نسخة الويب على Claude) ========== */
   const CLOUD = { on: false, state: 'off', col: null, synced: new Map(), timer: null, busy: false, again: false };
@@ -187,8 +232,9 @@
     }
     function tx(mode, fn) { return open().then((db) => new Promise((res, rej) => { if (!db) return res(fn(null)); const t = db.transaction('docs', mode); const st = t.objectStore('docs'); const out = fn(st); t.oncomplete = () => res(out && out.result !== undefined ? out.result : out); t.onerror = () => rej(t.error); })); }
     return {
-      all() { return open().then((db) => db ? tx('readonly', (st) => st.getAll()) : Array.from(mem.values())); },
-      put(doc) { return open().then((db) => db ? tx('readwrite', (st) => st.put(doc)) : mem.set(doc.id, doc)); },
+      rawAll() { return open().then((db) => db ? tx('readonly', (st) => st.getAll()) : Array.from(mem.values())); },
+      all() { return this.rawAll().then(decDocs); },
+      put(doc) { return encDoc(doc).then((d) => open().then((db) => db ? tx('readwrite', (st) => st.put(d)) : mem.set(d.id, d))); },
       del(id) { return open().then((db) => db ? tx('readwrite', (st) => st.delete(id)) : mem.delete(id)); },
       clear() { return open().then((db) => db ? tx('readwrite', (st) => st.clear()) : mem.clear()); }
     };
@@ -364,6 +410,7 @@
   }
 
   function render() {
+    if (SITE && !CK) return;
     const r = route(); const app = $('#app');
     const pages = { home: pHome, services: pServices, orders: pOrders, customers: pCustomers, customer: pCustomer, more: pMore, cases: pCases, docs: pDocs, reports: pReports, prefs: pSettings, manage: pManage, about: pAbout };
     const fn = pages[r.page] || pHome;
@@ -404,7 +451,7 @@
     const favs = S.settings.favs.map(svcById).filter(Boolean);
     const pop = favs.length ? favs : HOME_POP.map(svcById).filter((s) => s && S.settings.hidden.indexOf(s.id) < 0);
     const recent = S.orders.slice().sort((a, b) => new Date(b.created) - new Date(a.created)).slice(0, 4);
-    return topbar(S.settings.office, false, cloudBadge() + '<button class="icon-btn" data-a="theme" aria-label="الوضع">' + ic(S.settings.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="icon-btn" data-a="nav" data-id="prefs" aria-label="الإعدادات">' + ic('settings') + '</button>') +
+    return topbar(S.settings.office, false, cloudBadge() + (SITE ? '<button class="icon-btn" data-a="logout" aria-label="تسجيل الخروج">' + ic('log-out') + '</button>' : '') + '<button class="icon-btn" data-a="theme" aria-label="الوضع">' + ic(S.settings.theme === 'dark' ? 'sun' : 'moon') + '</button><button class="icon-btn" data-a="nav" data-id="prefs" aria-label="الإعدادات">' + ic('settings') + '</button>') +
       '<div class="hero"><small>أرباح اليوم</small><div class="big"><span class="num">' + money(profit) + '</span> <span style="font-size:16px">' + CUR + '</span></div><div class="row"><div class="pill"><b class="num">' + today.length + '</b><span>طلبات اليوم</span></div><div class="pill"><b class="num">' + open + '</b><span>قيد العمل</span></div><div class="pill"><b class="num">' + money(dues) + '</b><span>ذمم على الزبائن</span></div></div></div>' +
       (P.kind === 'web' && FRAMED && !CLOUD.on && CLOUD.state !== 'loading' && !S.settings.webNote ? '<div class="note" style="margin:0 16px 14px;display:flex;gap:8px;align-items:center"><span style="flex:1">نسخة الويب للتجربة: البيانات تبقى بهذا المتصفح فقط. للشغل اليومي استخدم تطبيق الأندرويد أو الويندوز.</span><button class="icon-btn" style="width:32px;height:32px" data-a="hide-webnote" aria-label="إخفاء">' + ic('x') + '</button></div>' : '') +
       '<label class="search">' + ic('search') + '<input id="homeQ" type="search" placeholder="ابحث عن أي خدمة… عدم محكومية، ضمان، جواز" value="' + esc(UI.q) + '" autocomplete="off"></label>' +
@@ -570,10 +617,12 @@
       '<div class="field"><label>العنوان</label><input name="address" value="' + esc(st.address) + '"></div>' +
       '<div class="field"><label>نص أسفل الإيصال</label><input name="footer" value="' + esc(st.footer) + '"></div>' +
       '<div class="field"><label>التذكير قبل الجلسة</label><select name="remindDefault">' + [[0, 'بدون'], [60, 'قبل ساعة'], [180, 'قبل 3 ساعات'], [1440, 'قبل يوم'], [2880, 'قبل يومين']].map((x) => '<option value="' + x[0] + '"' + (+st.remindDefault === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></div>' +
+      (SITE ? '<div class="field"><label>قفل تلقائي بعد عدم الاستخدام</label><select name="autoLock">' + [[5, '5 دقائق'], [15, '15 دقيقة'], [30, '30 دقيقة'], [60, 'ساعة'], [0, 'بدون (لحد ما أسكّر الصفحة)']].map((x) => '<option value="' + x[0] + '"' + ((st.autoLock == null ? 15 : +st.autoLock) === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></div>' : '') +
       '<button class="btn pri block" type="submit">' + ic('check') + 'حفظ</button></form>' +
+      (SITE ? '<div class="dayhead">الحساب والحماية</div><div class="list"><div class="item" data-a="change-pass"><div class="ic" style="background:#0f766e">' + ic('key-round') + '</div><div class="t"><b>تغيير كلمة السر</b><small>على هذا الجهاز</small></div></div><div class="item" data-a="logout"><div class="ic" style="background:#dc2626">' + ic('log-out') + '</div><div class="t"><b>تسجيل الخروج</b><small>البيانات بتضل مشفّرة على الجهاز</small></div></div></div>' : '') +
       (P.kind === 'web' ? '<div class="dayhead">الحفظ</div><div class="list"><div class="item" data-a="cloud-info"><div class="ic" style="background:' + (CLOUD.on ? '#16a34a' : '#64748b') + '">' + ic(CLOUD.on ? 'cloud-check' : 'cloud-off') + '</div><div class="t"><b>' + (CLOUD.on ? 'محفوظ بحسابك ومتزامن' : (FRAMED ? 'الحفظ على هذا المتصفح فقط' : 'محفوظ على هذا الجهاز')) + '</b><small>' + (CLOUD.on ? 'افتح نفس الرابط من أي جهاز وبتلاقي بياناتك' : (FRAMED ? 'افتح الرابط وأنت مسجّل دخول على Claude' : 'خذ نسخة احتياطية بشكل دوري وانقلها لأي جهاز')) + '</small></div></div></div>' : '') +
       '<div class="dayhead">الأمان والمظهر</div><div class="list">' +
-      '<div class="item" data-a="set-pin"><div class="ic" style="background:#0f766e">' + ic('lock') + '</div><div class="t"><b>' + (st.pin ? 'تغيير أو إلغاء رمز القفل' : 'قفل التطبيق برمز') + '</b><small>' + (st.pin ? 'مفعّل' : 'غير مفعّل') + '</small></div></div>' +
+      (SITE ? '' : '<div class="item" data-a="set-pin"><div class="ic" style="background:#0f766e">' + ic('lock') + '</div><div class="t"><b>' + (st.pin ? 'تغيير أو إلغاء رمز القفل' : 'قفل التطبيق برمز') + '</b><small>' + (st.pin ? 'مفعّل' : 'غير مفعّل') + '</small></div></div>') +
       '<div class="item" data-a="theme"><div class="ic" style="background:#334155">' + ic(st.theme === 'dark' ? 'sun' : 'moon') + '</div><div class="t"><b>الوضع ' + (st.theme === 'dark' ? 'الفاتح' : 'الليلي') + '</b><small>تبديل المظهر</small></div></div>' +
       (installEvt ? '<div class="item" data-a="install"><div class="ic" style="background:#0b5d57">' + ic('download') + '</div><div class="t"><b>تثبيت الموقع كتطبيق</b><small>أيقونة على الشاشة الرئيسية ويشتغل بدون نت</small></div></div>' : '') +
       '<div class="item" data-a="notify"><div class="ic" style="background:#d97706">' + ic('bell') + '</div><div class="t"><b>تفعيل التنبيهات</b><small>لتذكيرات الجلسات</small></div></div></div>' +
@@ -583,7 +632,7 @@
       '<div class="item" data-a="wipe"><div class="ic" style="background:#dc2626">' + ic('trash-2') + '</div><div class="t"><b>حذف كل البيانات</b><small>لا يمكن التراجع</small></div></div></div><div style="height:20px"></div></div>';
   }
   pSettings.after = function () {
-    $('#setForm').addEventListener('submit', (e) => { e.preventDefault(); const d = formData(e.target); Object.assign(S.settings, { office: d.office || 'مكتب الخدمات', owner: d.owner, phone: d.phone, address: d.address, footer: d.footer, remindDefault: +d.remindDefault }); save(); toast('تم الحفظ'); render(); });
+    $('#setForm').addEventListener('submit', (e) => { e.preventDefault(); const d = formData(e.target); Object.assign(S.settings, { office: d.office || 'مكتب الخدمات', owner: d.owner, phone: d.phone, address: d.address, footer: d.footer, remindDefault: +d.remindDefault }); if (d.autoLock !== undefined) S.settings.autoLock = +d.autoLock; save(); toast('تم الحفظ'); render(); });
     $('#restoreFile').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) restore(f); e.target.value = ''; });
   };
 
@@ -837,13 +886,32 @@
   function backup() {
     IDB.all().then((docs) => Promise.all((docs || []).map((d) => blobToDataURL(d.blob).then((data) => { const x = Object.assign({}, d); delete x.blob; x.data = data; return x; })))).then((docs) => {
       const out = JSON.stringify({ app: 'khadamati', version: 1, exported: new Date().toISOString(), state: S, docs });
-      const d = new Date(); P.saveText('khadamati-backup-' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '.json', 'application/json', out);
+      const d = new Date(); const name = 'khadamati-backup-' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '.json';
+      if (SITE && CK) {
+        const a = authCfg();
+        encBytes(CK, new TextEncoder().encode(out)).then((r) => P.saveText(name, 'application/json', JSON.stringify({ app: 'khadamati', enc: 1, salt: a.salt, iter: a.iter, iv: r.iv, ct: b64e(r.ct) })));
+        toast('النسخة مشفّرة بكلمة السر تبعتك');
+      } else P.saveText(name, 'application/json', out);
     });
   }
   function restore(file) {
     const r = new FileReader();
     r.onload = () => {
       let data; try { data = JSON.parse(r.result); } catch (e) { toast('ملف غير صالح'); return; }
+      if (data && data.app === 'khadamati' && data.enc) {
+        if (!(window.crypto && crypto.subtle)) { toast('النسخة مشفّرة — استرجعها من الموقع'); return; }
+        askPassword('النسخة مشفّرة — اكتب كلمة السر').then((pw) => {
+          if (!pw) return;
+          kdf(pw, data.salt, data.iter).then((k) => decBytes(k.key, data.iv, b64d(data.ct))).then((pt) => restoreData(JSON.parse(new TextDecoder().decode(pt))), () => toast('كلمة السر غلط'));
+        });
+        return;
+      }
+      restoreData(data);
+    };
+    r.readAsText(file);
+  }
+  function restoreData(data) {
+    {
       if (!data || data.app !== 'khadamati' || !data.state) { toast('هذا ليس ملف نسخة احتياطية للتطبيق'); return; }
       confirmBox('سيتم استبدال كل البيانات الحالية بالنسخة (' + (data.state.orders || []).length + ' طلب، ' + (data.state.customers || []).length + ' زبون). متابعة؟', 'استرجاع', true).then((ok) => {
         if (!ok) return;
@@ -851,8 +919,21 @@
         S = base; save();
         IDB.clear().then(() => Promise.all((data.docs || []).map((d) => { const x = Object.assign({}, d); x.blob = dataURLToBlob(d.data); delete x.data; return IDB.put(x); }))).then(() => { applyTheme(); S.cases.forEach(scheduleCase); toast('تم الاسترجاع'); go('#home'); });
       });
-    };
-    r.readAsText(file);
+    }
+  }
+  function askPassword(title) {
+    return new Promise((res) => {
+      let done = false;
+      const h = sheet({ title: title, body: '<form id="askPw"><div class="field"><label>كلمة السر</label><input type="password" name="p" dir="ltr" autocomplete="current-password" required></div></form>',
+        foot: '<button class="btn block" data-x="no">إلغاء</button><button class="btn pri block" data-x="yes">متابعة</button>',
+        onClose: () => { if (!done) res(null); },
+        mount(el) {
+          const inp = $('input', el); setTimeout(() => inp.focus(), 250);
+          const ok = () => { done = true; const v = inp.value; h.close(); res(v); };
+          $('#askPw', el).addEventListener('submit', (e) => { e.preventDefault(); ok(); });
+          el.addEventListener('click', (e) => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === 'yes') ok(); else { done = true; h.close(); res(null); } });
+        } });
+    });
   }
   function exportCSV() {
     const rows = [['رقم', 'التاريخ', 'الزبون', 'الهاتف', 'الخدمة', 'الحالة', 'رسوم رسمية', 'أجرة', 'المجموع', 'المدفوع', 'المتبقي', 'طريقة الدفع', 'المرجع', 'ملاحظات']];
@@ -898,6 +979,8 @@
     'open-url': (u, el) => P.open(u, el.dataset.t),
     'open-link': (k) => { const L = window.LINKS[k]; if (L) P.open(linkUrl(k), L.t); },
     copy: (t) => copy(t),
+    logout: () => lockNow('تم تسجيل الخروج'),
+    'change-pass': () => changePass(),
     install: () => { if (!installEvt) return; installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; render(); }); },
     'cloud-info': () => toast(CLOUD.on ? (CLOUD.state === 'error' ? 'ما في اتصال هلأ — التعديلات محفوظة على الجهاز وبتنرفع لحالها' : 'بياناتك محفوظة بحسابك على Claude ومتزامنة بين أجهزتك') : 'الحفظ السحابي غير متاح هنا'),
     'hide-webnote': () => { S.settings.webNote = 1; save(); render(); },
@@ -976,9 +1059,95 @@
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   }
-  applyTheme();
-  render();
-  if (S.settings.pin) showLock('unlock');
-  S.cases.forEach(scheduleCase);
-  setTimeout(cloudInit, 0);
+  /* ========== تسجيل الدخول (نسخة الموقع) ========== */
+  function failState() { try { return JSON.parse(localStorage.getItem('khadamati_fail') || 'null') || { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } }
+  function showLogin(msg) {
+    closeAll(); $('#app').innerHTML = ''; $('#nav').innerHTML = ''; $('#fab').hidden = true;
+    const old = $('.login'); if (old) old.remove();
+    const el = document.createElement('div'); el.className = 'lock login';
+    el.innerHTML = '<form class="login-card" id="loginForm" autocomplete="on"><div class="login-logo">' + ic('badge-check') + '</div><h2>خدماتي</h2><p class="muted">سجّل دخولك للمتابعة</p>' +
+      '<div class="field"><label>اسم المستخدم</label><input name="u" autocomplete="username" autocapitalize="none" spellcheck="false" dir="ltr" required></div>' +
+      '<div class="field"><label>كلمة السر</label><div class="pw"><input name="p" type="password" autocomplete="current-password" dir="ltr" required><button type="button" class="icon-btn" data-eye aria-label="إظهار كلمة السر">' + ic('eye') + '</button></div></div>' +
+      '<div class="login-err" id="loginErr">' + esc(msg || '') + '</div><button class="btn pri block" type="submit" id="loginBtn">' + ic('lock') + 'دخول</button>' +
+      '<p class="login-foot">' + ic('shield-check') + 'بياناتك مشفّرة على هذا الجهاز وما بتنفتح إلا بكلمة السر</p></form>';
+    document.body.appendChild(el);
+    const f = $('#loginForm', el), err = $('#loginErr', el), btn = $('#loginBtn', el), pw = f.elements.p;
+    setTimeout(() => f.elements.u.focus(), 50);
+    $('[data-eye]', el).addEventListener('click', (e) => { const show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; e.currentTarget.innerHTML = ic(show ? 'eye-off' : 'eye'); });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fs = failState();
+      if (Date.now() < fs.until) { err.textContent = 'محاولات كثيرة — استنى ' + Math.ceil((fs.until - Date.now()) / 1000) + ' ثانية'; return; }
+      btn.disabled = true; btn.textContent = 'جارٍ التحقق…'; err.textContent = '';
+      try {
+        const a = authCfg(); const u = f.elements.u.value.trim().toLowerCase();
+        const k = await kdf(pw.value, a.salt, a.iter);
+        if (u !== String(a.user).toLowerCase() || !safeEq(k.check, a.hash)) {
+          fs.n = (fs.n || 0) + 1; if (fs.n >= 5) fs.until = Date.now() + Math.min(900, 30 * Math.pow(2, fs.n - 5)) * 1000;
+          try { localStorage.setItem('khadamati_fail', JSON.stringify(fs)); } catch (x) {}
+          err.textContent = 'اسم المستخدم أو كلمة السر غلط'; pw.value = ''; pw.focus(); return;
+        }
+        try { localStorage.removeItem('khadamati_fail'); } catch (x) {}
+        CK = k.key;
+        await unlockData();
+        el.remove(); boot();
+      } catch (x) { CK = null; err.textContent = 'تعذر فتح البيانات بهالكلمة'; }
+      finally { btn.disabled = false; btn.innerHTML = ic('lock') + 'دخول'; }
+    });
+  }
+  async function unlockData() {
+    let st = null; const enc = localStorage.getItem(KEY_ENC);
+    if (enc) { const o = JSON.parse(enc); st = JSON.parse(new TextDecoder().decode(await decBytes(CK, o.iv, b64d(o.ct)))); }
+    else { const raw = localStorage.getItem(KEY); if (raw) { try { st = JSON.parse(raw); } catch (e) {} } }
+    const base = JSON.parse(JSON.stringify(DEF));
+    if (st) for (const k in base) if (st[k] !== undefined) base[k] = k === 'settings' ? Object.assign(base.settings, st.settings) : st[k];
+    S = base;
+    if (!enc) { encSave(); await encChain; try { localStorage.removeItem(KEY); } catch (e) {} }
+    const raws = await IDB.rawAll();
+    for (const d of raws || []) if (!d.enc && d.blob) await IDB.put(d); // تشفير الوثائق القديمة
+  }
+  function lockNow(msg) {
+    if (!SITE || !CK) return;
+    encSave();
+    encChain.then(() => { CK = null; S = JSON.parse(JSON.stringify(DEF)); urls.splice(0).forEach((u) => URL.revokeObjectURL(u)); showLogin(msg); });
+  }
+  function changePass() {
+    const h = sheet({ title: 'تغيير كلمة السر',
+      body: '<form id="cpForm"><div class="field"><label>كلمة السر الحالية</label><input type="password" name="cur" dir="ltr" autocomplete="current-password" required></div><div class="field"><label>كلمة السر الجديدة (8 خانات أو أكثر)</label><input type="password" name="n1" dir="ltr" autocomplete="new-password" required></div><div class="field"><label>أعد كتابتها</label><input type="password" name="n2" dir="ltr" autocomplete="new-password" required></div><div class="note">التغيير على هذا الجهاز. الأجهزة الثانية بتضل على كلمة السر القديمة لحد ما تغيّرها فيها.</div></form>',
+      foot: '<button class="btn pri block" id="cpSave">' + ic('check') + 'حفظ</button>',
+      mount(el) {
+        $('#cpSave', el).addEventListener('click', async () => {
+          const f = $('#cpForm', el).elements; const a = authCfg();
+          if (f.n1.value.length < 8) { toast('كلمة السر الجديدة قصيرة'); return; }
+          if (f.n1.value !== f.n2.value) { toast('الكلمتين مش متطابقات'); return; }
+          const cur = await kdf(f.cur.value, a.salt, a.iter);
+          if (!safeEq(cur.check, a.hash)) { toast('كلمة السر الحالية غلط'); return; }
+          const salt = b64e(rnd(16)); const nk = await kdf(f.n1.value, salt, a.iter);
+          const docs = await IDB.all();
+          CK = nk.key;
+          for (const d of docs) await IDB.put(d);
+          encSave(); await encChain;
+          localStorage.setItem('khadamati_auth', JSON.stringify({ user: a.user, salt: salt, iter: a.iter, hash: nk.check }));
+          h.close(); toast('تم تغيير كلمة السر');
+        });
+      } });
+  }
+  let lastAct = Date.now();
+  ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { lastAct = Date.now(); }, { passive: true, capture: true }));
+  function idleCheck() { if (!SITE || !CK) return; const m = S.settings.autoLock == null ? 15 : +S.settings.autoLock; if (m > 0 && Date.now() - lastAct > m * 60000) lockNow('انقفل تلقائياً لعدم الاستخدام'); }
+  if (SITE) { setInterval(idleCheck, 20000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') idleCheck(); }); }
+
+  let booted = false;
+  function boot() {
+    applyTheme();
+    render();
+    if (S.settings.pin && !SITE) showLock('unlock');
+    S.cases.forEach(scheduleCase);
+    if (!booted) { booted = true; setTimeout(cloudInit, 0); }
+    lastAct = Date.now();
+  }
+  if (SITE && !NOTFRAMED) { document.body.innerHTML = '<p style="padding:30px;text-align:center;font-family:sans-serif">افتح الموقع مباشرة من المتصفح.</p>'; }
+  else if (SITE && !(window.crypto && crypto.subtle)) { document.body.innerHTML = '<p style="padding:30px;text-align:center;font-family:sans-serif">افتح الموقع عبر رابط https الآمن.</p>'; }
+  else if (SITE) showLogin();
+  else boot();
 })();
