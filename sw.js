@@ -1,5 +1,5 @@
 /* خدماتي — يخلي الموقع يشتغل بدون إنترنت */
-const CACHE = 'khadamati-a191422f';
+const CACHE = 'khadamati-4613b8aa';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/icons.js', 'js/data.js', 'js/app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'fonts/plex-arabic-400.woff2', 'fonts/plex-arabic-500.woff2', 'fonts/plex-arabic-600.woff2', 'fonts/plex-arabic-700.woff2',
   'fonts/plex-latin-400.woff2', 'fonts/plex-latin-500.woff2', 'fonts/plex-latin-600.woff2', 'fonts/plex-latin-700.woff2',

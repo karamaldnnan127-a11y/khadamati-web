@@ -414,7 +414,7 @@
   }
   const svcById = (id) => allServices(true).find((s) => s.id === id);
   const linkUrl = (k) => S.settings.links[k] || (window.LINKS[k] ? window.LINKS[k].u : '');
-  const feeOf = (s) => s ? (S.settings.fees[s.id] != null ? S.settings.fees[s.id] : (s.f || 0)) : 0;
+  const feeOf = (s) => s && S.settings.fees[s.id] != null && S.settings.fees[s.id] !== '' ? num(S.settings.fees[s.id]) : '';
   function linksOf(s) {
     return (s.links || []).map((l, i) => {
       if (typeof l === 'string') { const L = window.LINKS[l]; if (!L) return null; return { key: l, t: L.t, u: S.settings.links[s.id + ':' + l] || S.settings.links[l] || L.u }; }
@@ -899,7 +899,7 @@
     let list = allServices(true); if (q) list = list.filter((s) => norm(s.name + ' ' + (s.tags || '')).indexOf(q) >= 0);
     return topbar('إدارة الخدمات', true) + '<label class="search">' + ic('search') + '<input id="mgQ" type="search" placeholder="ابحث" value="' + esc(UI.manageQ) + '"></label><div class="page"><div class="note">اضغط على أي خدمة لتعديل أجرتك أو روابطها أو إخفائها. زر + يضيف خدمة جديدة خاصة فيك.</div><div class="list">' + list.map((s) => {
       const hidden = S.settings.hidden.indexOf(s.id) >= 0; const c = catOf(s.cat);
-      return '<div class="item" data-a="edit-svc" data-id="' + esc(s.id) + '" style="' + (hidden ? 'opacity:.5' : '') + '"><div class="ic" style="--c:' + c.color + '">' + ic(c.icon) + '</div><div class="t"><b>' + esc(s.name) + '</b><small>' + (s.custom ? 'خدمة مضافة · ' : '') + (hidden ? 'مخفية · ' : '') + 'أجرتك ' + money(feeOf(s)) + ' ' + CUR + '</small></div>' + ic('pencil', 'chev') + '</div>';
+      return '<div class="item" data-a="edit-svc" data-id="' + esc(s.id) + '" style="' + (hidden ? 'opacity:.5' : '') + '"><div class="ic" style="--c:' + c.color + '">' + ic(c.icon) + '</div><div class="t"><b>' + esc(s.name) + '</b><small>' + (s.custom ? 'خدمة مضافة · ' : '') + (hidden ? 'مخفية · ' : '') + (feeOf(s) !== '' ? 'أجرتك ' + money(feeOf(s)) + ' ' + CUR : 'بدون سعر') + '</small></div>' + ic('pencil', 'chev') + '</div>';
     }).join('') + '</div></div>';
   }
   pManage.after = function () { const i = $('#mgQ'); let t; i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { UI.manageQ = i.value; render(); const n = $('#mgQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); }); };
@@ -944,7 +944,7 @@
   function openService(id) {
     const s = svcById(id); if (!s) return;
     const c = catOf(s.cat); const links = linksOf(s); const fav = S.settings.favs.indexOf(s.id) >= 0;
-    const body = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="badge" style="background:' + c.color + '1a;color:' + c.color + '">' + esc(c.name) + '</span>' + (c.nonGov ? '<span class="tag">غير حكومي</span>' : '<span class="tag">حكومي</span>') + '<span class="right-gap muted" style="font-size:13px">أجرتك: <b style="color:var(--text)">' + mny(feeOf(s)) + '</b></span></div>' +
+    const body = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><span class="badge" style="background:' + c.color + '1a;color:' + c.color + '">' + esc(c.name) + '</span>' + (c.nonGov ? '<span class="tag">غير حكومي</span>' : '<span class="tag">حكومي</span>') + (feeOf(s) !== '' ? '<span class="right-gap muted" style="font-size:13px">أجرتك: <b style="color:var(--text)">' + mny(feeOf(s)) + '</b></span>' : '') + '</div>' +
       (s.desc ? '<p style="margin:0 0 12px">' + esc(s.desc) + '</p>' : '') + (s.note ? '<div class="note">' + esc(s.note) + '</div>' : '') +
       (links.length ? '<div class="dayhead" style="margin-top:0">افتح الموقع الرسمي</div>' + links.map((l) => '<a class="linkbtn" href="' + esc(l.u) + '" target="_blank" rel="noopener" data-a="open-url" data-svc="' + esc(s.id) + '" data-id="' + esc(l.u) + '" data-t="' + esc(l.t) + '"><span class="ic">' + ic('globe') + '</span><span style="flex:1;min-width:0">' + esc(l.t) + '<small>' + esc(l.u.replace(/^https?:\/\//, '')) + '</small></span>' + ic('external-link', 'chev') + '</a>').join('') : '') +
       (s.docs && s.docs.length ? '<div class="box"><h4>المطلوب</h4><ul class="checks">' + s.docs.map((d) => '<li>' + ic('circle-check') + '<span>' + esc(d) + '</span></li>').join('') + '</ul></div>' : '') +
@@ -1240,7 +1240,7 @@
     } else {
       body += '<div class="note">خدمة أساسية: تقدر تعدّل أجرتك وروابطها أو تخفيها.</div>' + linkRows.map((l) => '<div class="field"><label>رابط: ' + esc(l.t) + '</label><input name="link_' + esc(l.key) + '" dir="ltr" value="' + esc(l.u) + '"></div>').join('');
     }
-    body += '<div class="field"><label>أجرتك الافتراضية (' + CUR + ')</label><input name="fee" inputmode="decimal" value="' + esc(s ? feeOf(s) : '') + '"></div>' +
+    body += '<div class="field"><label>أجرتك الافتراضية (' + CUR + ')</label><input name="fee" inputmode="decimal" placeholder="بدون سعر" value="' + esc(s ? feeOf(s) : '') + '"></div>' +
       (s ? '<label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" name="hidden"' + (st.hidden.indexOf(s.id) >= 0 ? ' checked' : '') + ' style="width:18px;height:18px">إخفاء الخدمة من القوائم</label>' : '') + '</form>';
     sheet({
       title: s ? 'تعديل: ' + s.name : 'خدمة جديدة', body,
@@ -1259,7 +1259,7 @@
     } else {
       linksOf(s).forEach((l) => { const v = d['link_' + l.key]; const orig = window.LINKS[l.key] && window.LINKS[l.key].u; const k2 = s.id + ':' + l.key; if (v && v !== orig) st.links[k2] = v; else delete st.links[k2]; });
     }
-    if (d.fee !== '' && d.fee != null) st.fees[s.id] = r3(num(d.fee));
+    if (d.fee !== '' && d.fee != null) st.fees[s.id] = r3(num(d.fee)); else delete st.fees[s.id];
     const hi = st.hidden.indexOf(s.id); if (hidden && hi < 0) st.hidden.push(s.id); if (!hidden && hi >= 0) st.hidden.splice(hi, 1);
     save(); closeAll(); render(); toast('تم الحفظ');
   }
